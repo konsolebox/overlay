@@ -1,4 +1,4 @@
-# Copyright 1999-2025 Gentoo Authors
+# Copyright 1999-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 # @ECLASS: konsolebox-scripts.eclass
@@ -32,11 +32,13 @@
 
 # @ECLASS_VARIABLE: KONSOLEBOX_SCRIPTS_RUBY_SINGLE_TARGETS
 # @DESCRIPTION:
-# Ruby targets a Ruby script can be installed for
+# Ruby targets a Ruby script (or a Ruby-based test) can be installed/run for.
+# Required when KONSOLEBOX_SCRIPTS_EXT == rb or when the test ends with .rb.
 
 # @ECLASS_VARIABLE: KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES
 # @DESCRIPTION:
-# Dependencies of a Ruby script
+# Dependencies of a Ruby subject script (added to RDEPEND).
+# Only meaningful when KONSOLEBOX_SCRIPTS_EXT == rb.
 
 # @ECLASS_VARIABLE: KONSOLEBOX_SCRIPTS_TEST
 # @DEFAULT_UNSET
@@ -46,11 +48,25 @@
 # @ECLASS_VARIABLE: KONSOLEBOX_SCRIPTS_TEST_DEPENDENCIES
 # @DEFAULT_UNSET
 # @DESCRIPTION:
-# Dependencies for running the test
+# General (non-Ruby) dependencies needed to run the test.
+# Added to BDEPEND under test?.
+
+# @ECLASS_VARIABLE: KONSOLEBOX_SCRIPTS_RUBY_TEST_DEPENDENCIES
+# @DEFAULT_UNSET
+# @DESCRIPTION:
+# Ruby gem dependencies required by a Ruby-based test.
+# These are automatically constrained with ruby_targets_${impl}
+# for the selected single target.  The Ruby interpreter itself is
+# also pulled in automatically when the test ends with .rb.
 
 [[ ${EAPI} == [5678] ]] || die "EAPI needs to be 5, 6, 7 or 8."
+
 [[ ${PV} == 9999* ]] && inherit git-r3
-[[ ${KONSOLEBOX_SCRIPTS_EXT} == rb ]] && inherit ruby-utils-compat
+
+if [[ ${KONSOLEBOX_SCRIPTS_EXT} == rb || ${KONSOLEBOX_SCRIPTS_TEST} == *.rb ]]; then
+	inherit ruby-utils-compat
+fi
+
 inherit call
 
 # @FUNCTION: _konsolebox-scripts_get_ruby_exec
@@ -89,6 +105,22 @@ _konsolebox-scripts_get_ruby_exec() {
 # Sets up global variables
 # @INTERNAL
 _konsolebox-scripts_set_globals() {
+	local deps impl_dep target test_deps= valid_flags= var
+
+	if [[ ${KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES+.} && ${KONSOLEBOX_SCRIPTS_EXT} != rb ]]; then
+		die "KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES unrecognized when subject script isn't Ruby-based."
+	fi
+
+	if [[ -z ${KONSOLEBOX_SCRIPTS_TEST} ]]; then
+		for var in KONSOLEBOX_SCRIPTS_{,RUBY_}TEST_DEPENDENCIES; do
+			[[ ${!var+.} ]] && die "${var} is meaningless when KONSOLEBOX_SCRIPTS_TEST isn't set."
+		done
+	fi
+
+	if [[ ${KONSOLEBOX_SCRIPTS_TEST} != *.rb && ${KONSOLEBOX_SCRIPTS_RUBY_TEST_DEPENDENCIES+.} ]]; then
+		die "KONSOLEBOX_SCRIPTS_RUBY_TEST_DEPENDENCIES unrecognized when test script isn't Ruby-based."
+	fi
+
 	if [[ ${PV} == 9999* ]]; then
 		EGIT_REPO_URI="https://github.com/konsolebox/scripts.git"
 		EGIT_BRANCH=${KONSOLEBOX_SCRIPTS_GIT_BRANCH-}
@@ -96,9 +128,11 @@ _konsolebox-scripts_set_globals() {
 		[[ -z ${EGIT_BRANCH} ]] && EGIT_BRANCH=master
 	else
 		[[ ${KONSOLEBOX_SCRIPTS_COMMIT-} ]] || die "Commit version not specified."
+
 		local base_src_uri="https://raw.githubusercontent.com/konsolebox/scripts/${KONSOLEBOX_SCRIPTS_COMMIT}"
 		local remote_filename=${KONSOLEBOX_SCRIPTS_PREFIX-}${PN}.${KONSOLEBOX_SCRIPTS_EXT}
 		local local_filename=${PN}-${PV}-${KONSOLEBOX_SCRIPTS_COMMIT:0:8}.${KONSOLEBOX_SCRIPTS_EXT}
+
 		SRC_URI="${base_src_uri}/${remote_filename} -> ${local_filename}"
 
 		if [[ ${KONSOLEBOX_SCRIPTS_TEST} ]]; then
@@ -119,10 +153,13 @@ _konsolebox-scripts_set_globals() {
 	SLOT=${SLOT-0}
 	RESTRICT="mirror"
 
-	if [[ ${KONSOLEBOX_SCRIPTS_EXT} == rb ]]; then
-		[[ ${KONSOLEBOX_SCRIPTS_RUBY_SINGLE_TARGETS+.} ]] || die "No Ruby targets specified"
+	if [[ ${KONSOLEBOX_SCRIPTS_TEST} && ${KONSOLEBOX_SCRIPTS_TEST_DEPENDENCIES+.} ]]; then
+		test_deps+="${KONSOLEBOX_SCRIPTS_TEST_DEPENDENCIES[*]}"
+	fi
 
-		local deps impl_dep target test_deps= valid_flags=
+	if [[ ${KONSOLEBOX_SCRIPTS_EXT} == rb || ${KONSOLEBOX_SCRIPTS_TEST} == *.rb ]]; then
+		[[ ${KONSOLEBOX_SCRIPTS_RUBY_SINGLE_TARGETS+.} ]] || \
+			die "KONSOLEBOX_SCRIPTS_RUBY_SINGLE_TARGETS must be set (subject or test is Ruby)"
 
 		for target in "${KONSOLEBOX_SCRIPTS_RUBY_SINGLE_TARGETS[@]}"; do
 			[[ ${target} == ruby* ]] || die "Specified Ruby target is unsupported: ${target}"
@@ -131,27 +168,35 @@ _konsolebox-scripts_set_globals() {
 				impl_dep=$(_ruby_implementation_depend "${target}") && [[ ${impl_dep} ]] || die
 				valid_flags+=" ruby_single_target_${target}"
 
-				if [[ ${KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES+.} ]]; then
-					printf -v deps ' dev-ruby/%s[FLAG]' "${KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES[@]}"
-					deps=${deps//FLAG/ruby_targets_${target}}
-					RDEPEND+=" ruby_single_target_${target}? ( ${impl_dep}${deps} )"
-				else
-					RDEPEND+=" ruby_single_target_${target}? ( ${impl_dep} )"
+				if [[ ${KONSOLEBOX_SCRIPTS_EXT} == rb ]]; then
+					if [[ ${KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES+.} ]]; then
+						printf -v deps ' dev-ruby/%s[FLAG]' "${KONSOLEBOX_SCRIPTS_RUBY_DEPENDENCIES[@]}"
+						deps=${deps//FLAG/ruby_targets_${target}}
+						RDEPEND+=" ruby_single_target_${target}? ( ${impl_dep}${deps} )"
+					else
+						RDEPEND+=" ruby_single_target_${target}? ( ${impl_dep} )"
+					fi
 				fi
 
-				if [[ ${KONSOLEBOX_SCRIPTS_TEST} && ${KONSOLEBOX_SCRIPTS_TEST_DEPENDENCIES+.} ]]; then
-					printf -v deps 'dev-ruby/%s[FLAG] ' "${KONSOLEBOX_SCRIPTS_TEST_DEPENDENCIES[@]}"
-					deps=${deps//FLAG/ruby_targets_${target}}
-					test_deps+=" ruby_single_target_${target}? ( ${deps% } )"
+				if [[ ${KONSOLEBOX_SCRIPTS_TEST} == *.rb ]]; then
+					if [[ ${KONSOLEBOX_SCRIPTS_RUBY_TEST_DEPENDENCIES+.} ]]; then
+						printf -v deps ' dev-ruby/%s[FLAG]' "${KONSOLEBOX_SCRIPTS_RUBY_TEST_DEPENDENCIES[@]}"
+						deps=" ${deps//FLAG/ruby_targets_${target}}"
+						test_deps+=" ruby_single_target_${target}? ( ${impl_dep}${deps} )"
+					else
+						test_deps+=" ruby_single_target_${target}? ( ${impl_dep} )"
+					fi
 				fi
 			fi
 		done
 
 		[[ ${valid_flags} ]] || die "None of the specified Ruby targets are supported"
+
 		IUSE+=" ${valid_flags}"
 		REQUIRED_USE="^^ ( ${valid_flags} )"
-		[[ ${test_deps} ]] && BDEPEND+=" test? ( ${test_deps} )"
 	fi
+
+	[[ ${test_deps} ]] && BDEPEND+=" test? ( ${test_deps} )"
 
 	if [[ ${KONSOLEBOX_SCRIPTS_EXT} != bash ]] && has nounset ${IUSE//+}; then
 		die "Nounset use flag is only valid in bash scripts."
@@ -229,17 +274,23 @@ konsolebox-scripts_src_test() {
 			call bash "${test}" "${subject}" || die "Bash test failed"
 			;;
 		*.rb)
-			local _ruby_exec use target
+			local _ruby_exec subject_exec use target
 
 			for use in ${IUSE}; do
 				if [[ ${use} == ruby_single_target_* ]] && use "${use}"; then
 					target=${use#ruby_single_target_}
 					_konsolebox-scripts_get_ruby_exec "${target}"
-					einfo "Running tests with ${_ruby_exec} (${target})"
 
-					call "${_ruby_exec}" "${test}" "${subject}" "${_ruby_exec}" || \
+					if [[ ${KONSOLEBOX_SCRIPTS_EXT} == rb ]]; then
+						subject_exec=${_ruby_exec}
+						einfo "Running tests with ${_ruby_exec} (${target})"
+					else
+						subject_exec=$(type -P bash) || die
+						einfo "Running tests with ${_ruby_exec} (${target}) and ${subject_exec}"
+					fi
+
+					call "${_ruby_exec}" "${test}" "${subject}" "${subject_exec}" || \
 						die "Ruby test failed for ${target}"
-
 					break
 				fi
 			done
