@@ -16,7 +16,7 @@ LICENSE=MIT
 
 SLOT=0
 KEYWORDS="~alpha ~amd64 ~arm ~arm64 ~arm64-macos ~hppa ~loong ~mips ~ppc ~ppc64 ~riscv ~s390 ~sparc ~x64-macos ~x64-solaris ~x86"
-RESTRICT="mirror"
+RESTRICT="${RESTRICT} mirror"
 
 ruby_add_bdepend "test? ( >=dev-ruby/minitest-5.8 )"
 
