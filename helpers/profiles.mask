@@ -95,6 +95,7 @@ default/linux/x86/23.0/i486/split-usr/musl
 default/linux/x86/23.0/i486/split-usr/musl/selinux
 default/linux/x86/23.0/i686/musl
 default/linux/x86/23.0/i686/musl/selinux
+default/linux/x86/23.0/i686/musl/systemd
 default/linux/x86/23.0/i686/prefix
 default/linux/x86/23.0/i686/prefix/kernel-2.6.16+
 default/linux/x86/23.0/i686/prefix/kernel-2.6.32+
